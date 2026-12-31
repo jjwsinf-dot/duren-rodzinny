@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Dureń Rodzinny</title>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <style>
+    :root { --bg: #0f2419; --panel: #173525; --card: #fff; --accent: #f4c95d; --text: #eef6f0; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 12px; }
+    .top-brand { width: 100%; max-width: 720px; text-align: center; font-size: 13px; font-weight: 800; letter-spacing: 2px; text-transform: uppercase; color: var(--accent); margin-bottom: 8px; }
+    .panel { background: var(--panel); border: 1px solid #2d5a42; border-radius: 12px; padding: 14px; width: 100%; max-width: 720px; margin-bottom: 10px; }
+    h1 { margin: 0 0 8px; font-size: 22px; color: var(--accent); text-align: center; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin: 8px 0; }
+    input, button { padding: 10px 12px; border-radius: 8px; border: 1px solid #3c7557; font-size: 15px; }
+    input { background: #0d1f16; color: #fff; width: 165px; }
+    button { background: var(--accent); color: #16241a; font-weight: 700; cursor: pointer; border: none; }
+    button.secondary { background: #2d5a42; color: #fff; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .status { text-align: center; font-size: 14px; color: #d6eadc; margin: 6px 0; min-height: 20px; }
+    .code { font-size: 24px; font-weight: 800; letter-spacing: 2px; color: var(--accent); }
+    .players { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+    .pbox { background: #0f2419; border: 1px solid #2d5a42; border-radius: 8px; padding: 6px 10px; font-size: 13px; }
+    .pbox.active { border-color: var(--accent); }
+    .table-area { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; min-height: 112px; padding: 10px; background: rgba(0,0,0,0.22); border-radius: 10px; }
+    .pair { display: flex; flex-direction: column; align-items: center; gap: 4px; background: rgba(255,255,255,0.06); padding: 6px; border-radius: 8px; border: 2px solid transparent; cursor: pointer; }
+    .pair.target { border-color: var(--accent); background: rgba(244,201,93,0.14); }
+    .hand { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 8px; }
+    .card { width: 58px; height: 82px; background: var(--card); color: #111; border-radius: 8px; border: 2px solid #ccc; display: flex; flex-direction: column; justify-content: space-between; padding: 4px 6px; font-weight: 800; font-size: 17px; cursor: pointer; user-select: none; box-shadow: 0 2px 6px rgba(0,0,0,0.35); transition: transform 0.1s; }
+    .card.red { color: #c62828; }
+    .card.trump { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(244,201,93,0.45); }
+    .card.selected { transform: translateY(-10px); border-color: #4ef2c2; box-shadow: 0 0 0 3px rgba(78,242,194,0.65); }
+    .card.small { width: 48px; height: 68px; font-size: 14px; }
+    .card .suit { font-size: 22px; text-align: center; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="top-brand">boskich świat</div>
+
+  <div class="panel" id="lobby">
+    <h1>🃏 Dureń Rodzinny</h1>
+    <div class="row">
+      <input id="nameInput" placeholder="Twoje imię" maxlength="14" />
+    </div>
+    <div class="row">
+      <button id="createBtn">Utwórz pokój (Host)</button>
+    </div>
+    <div class="row">
+      <input id="codeInput" placeholder="Kod pokoju np. 4821" maxlength="8" />
+      <button id="joinBtn" class="secondary">Dołącz</button>
+    </div>
+    <div class="status" id="lobbyStatus">Talia 36 kart (od 6 do Asa), 5 kart na ręce.</div>
+    <div id="hostBox" class="hidden" style="text-align:center; margin-top:10px;">
+      <div>Kod dla rodziny: <span class="code" id="roomCode">----</span></div>
+      <div class="players" id="lobbyPlayers" style="margin:8px 0;"></div>
+      <button id="startBtn" disabled>Rozpocznij grę (min. 2 osoby)</button>
+    </div>
+  </div>
+
+  <div class="panel hidden" id="game">
+    <div class="row" style="justify-content: space-between; align-items: center;">
+      <div>Trumf: <strong id="trumpInfo">-</strong> | Talia: <strong id="deckCount">0</strong></div>
+      <div id="roomMini" style="font-size:13px; color:#b9d7c6;"></div>
+    </div>
+    <div class="players" id="gamePlayers" style="margin: 8px 0;"></div>
+    <div class="status" id="gameStatus">Oczekiwanie…</div>
+
+    <div class="table-area" id="tableArea"></div>
+
+    <div class="row">
+      <button id="throwBtn" class="hidden">Rzuć do zbicia (0)</button>
+      <button id="clearBtn" class="secondary hidden">Odznacz</button>
+      <button id="takeBtn" class="secondary hidden">Zakończ obronę (weź resztę)</button>
+      <button id="restartBtn" class="hidden">Nowa partia</button>
+    </div>
+
+    <div style="text-align:center; font-size:13px; color:#b9d7c6; margin-top:6px;">Twoje karty (5 na ręce):</div>
+    <div class="hand" id="handArea"></div>
+  </div>
+
+<script>
+const SUITS = ["♠", "♥", "♦", "♣"];
+const RED_SUITS = new Set(["♥", "♦"]);
+const RANKS = [6,7,8,9,10,11,12,13,14];
+const RANK_LABEL = {6:"6",7:"7",8:"8",9:"9",10:"10",11:"J",12:"Q",13:"K",14:"A"};
+
+const $ = id => document.getElementById(id);
+
+let peer = null;
+let isHost = false;
+let myId = null;
+let myName = "";
+let roomCode = "";
+let hostConn = null;
+let clientConns = {};
+
+// Stan lokalny UI
+let selectedHandIndices = new Set();
+let selectedTableIndex = null;
+
+// Stan gry po stronie Hosta
+let state = {
+  started: false,
+  deck: [],
+  trumpSuit: "",
+  players: [], // {id, name, hand: []}
+  attacker: 0,
+  defender: 1,
+  table: [], // {atk: card, def: card|null}
+  winnerName: null,
+  note: ""
+};
+
+let myView = null;
+
+function makeDeck() {
+  const d = [];
+  for (const s of SUITS) for (const r of RANKS) d.push({ s, r });
+  for (let i = d.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [d[i], d[j]] = [d[j], d[i]];
+  }
+  return d;
+}
+
+function sortHand(hand, trump) {
+  hand.sort((a, b) => (a.s === trump) - (b.s === trump) || a.r - b.r || a.s.localeCompare(b.s));
+}
+
+function canBeat(atk, def, trump) {
+  if (def.s === atk.s) return def.r > atk.r;
+  return def.s === trump && atk.s !== trump;
+}
+
+function maxAttackCount(defenderCount) {
+  if (defenderCount >= 5) return 5;
+  if (defenderCount >= 3) return 3;
+  return 1;
+}
+
+// Walidacja układów:
+// 1 karta, para (2), trójka lub para + 1 (3), 2 pary + 1 (5)
+function isValidAttack(cards) {
+  const n = cards.length;
+  if (n === 1) return true;
+  const counts = {};
+  for (const c of cards) counts[c.r] = (counts[c.r] || 0) + 1;
+  const vals = Object.values(counts).sort((a, b) => b - a);
+  if (n === 2) return vals[0] === 2;
+  if (n === 3) return vals[0] === 3 || (vals[0] === 2 && vals[1] === 1);
+  if (n === 5) return vals[0] === 2 && vals[1] === 2 && vals[2] === 1;
+  return false;
+}
+
+function drawToFive(player) {
+  while (player.hand.length < 5 && state.deck.length > 0) {
+    player.hand.push(state.deck.pop());
+  }
+  sortHand(player.hand, state.trumpSuit);
+}
+
+function nextIndex(fromIdx) {
+  return (fromIdx + 1) % state.players.length;
+}
+
+function checkWinner() {
+  if (state.deck.length > 0) return null;
+  const w = state.players.find(p => p.hand.length === 0);
+  return w ? w.name : null;
+}
+
+function cardHTML(c, extra = "") {
+  const red = RED_SUITS.has(c.s) ? "red" : "";
+  const tr = myView && c.s === myView.trumpSuit ? "trump" : "";
+  return `<div class="card ${red} ${tr} ${extra}"><div>${RANK_LABEL[c.r]}</div><div class="suit">${c.s}</div></div>`;
+}
+
+// --- LOGIKA HOSTA ---
+function startMatch() {
+  state.deck = makeDeck();
+  state.trumpSuit = SUITS[Math.floor(Math.random() * SUITS.length)];
+  state.table = [];
+  state.winnerName = null;
+  state.started = true;
+  state.note = "";
+  for (const p of state.players) {
+    p.hand = [];
+    drawToFive(p);
+  }
+  state.attacker = 0;
+  state.defender = nextIndex(0);
+  selectedHandIndices.clear();
+  selectedTableIndex = null;
+  broadcastState();
+}
+
+function finishDefense(tookUnbeaten) {
+  const defP = state.players[state.defender];
+  let takenCount = 0;
+  if (tookUnbeaten) {
+    for (const pair of state.table) {
+      if (!pair.def) {
+        defP.hand.push(pair.atk);
+        takenCount++;
+      }
+    }
+    sortHand(defP.hand, state.trumpSuit);
+    state.note = takenCount === state.table.length
+      ? `${defP.name} bierze wszystkie karty (${takenCount}).`
+      : `${defP.name} zbija część i bierze ${takenCount} niepobitych kart.`;
+  } else {
+    state.note = `${defP.name} wszystko pobił(a)!`;
+  }
+  state.table = [];
+  drawToFive(defP);
+
+  const w = checkWinner();
+  if (w) {
+    state.winnerName = w;
+    broadcastState();
+    return;
+  }
+
+  state.attacker = tookUnbeaten ? nextIndex(state.defender) : state.defender;
+  state.defender = nextIndex(state.attacker);
+  broadcastState();
+}
+
+function handleAction(fromId, action) {
+  if (action.type === "restart" && fromId === myId) {
+    startMatch();
+    return;
+  }
+  if (state.winnerName) return;
+
+  const pIdx = state.players.findIndex(p => p.id === fromId);
+  if (pIdx === -1) return;
+  const p = state.players[pIdx];
+
+  if (action.type === "throw" && pIdx === state.attacker && state.table.length === 0) {
+    const idxs = [...new Set(action.indices)].sort((a, b) => a - b);
+    if (idxs.some(i => i < 0 || i >= p.hand.length)) return;
+    const chosen = idxs.map(i => p.hand[i]);
+
+    const defP = state.players[state.defender];
+    const maxAllowed = maxAttackCount(defP ? defP.hand.length : 5);
+    if (chosen.length > maxAllowed) {
+      state.note = `Za dużo kart! ${defP.name} ma ${defP.hand.length} kart, więc możesz rzucić maks. ${maxAllowed}.`;
+      broadcastState();
+      return;
+    }
+
+    if (!isValidAttack(chosen)) {
+      state.note = "Nieprawidłowy układ! Dozwolone: 1, para (2), trójka / para+1 (3) albo 2 pary+1 (5).";
+      broadcastState();
+      return;
+    }
+    for (let i = idxs.length - 1; i >= 0; i--) p.hand.splice(idxs[i], 1);
+    state.table = chosen.map(card => ({ atk: card, def: null }));
+    drawToFive(p);
+    state.note = `${p.name} rzuca ${chosen.length} kart(y) do zbicia.`;
+
+    const w = checkWinner();
+    if (w) {
+      state.winnerName = w;
+    }
+    broadcastState();
+  } else if (action.type === "defend" && pIdx === state.defender && state.table.length > 0) {
+    const pair = state.table[action.tableIndex];
+    const card = p.hand[action.handIndex];
+    if (!pair || pair.def || !card) return;
+    if (!canBeat(pair.atk, card, state.trumpSuit)) {
+      state.note = "Ta karta nie bije wybranej karty na stole.";
+      broadcastState();
+      return;
+    }
+    pair.def = card;
+    p.hand.splice(action.handIndex, 1);
+    sortHand(p.hand, state.trumpSuit);
+
+    if (state.table.every(x => x.def)) {
+      finishDefense(false);
+    } else {
+      state.note = `${p.name} pobija kartę. Możesz bić dalej albo zakończyć obronę i wziąć resztę.`;
+      broadcastState();
+    }
+  } else if (action.type === "take" && pIdx === state.defender && state.table.some(x => !x.def)) {
+    finishDefense(true);
+  }
+}
+
+function buildViewFor(playerId) {
+  const me = state.players.find(p => p.id === playerId);
+  if (me) sortHand(me.hand, state.trumpSuit);
+  const defP = state.players[state.defender];
+  return {
+    started: state.started,
+    roomCode,
+    deckCount: state.deck.length,
+    trumpSuit: state.trumpSuit,
+    attacker: state.attacker,
+    defender: state.defender,
+    maxAttack: maxAttackCount(defP ? defP.hand.length : 5),
+    defenderCount: defP ? defP.hand.length : 0,
+    table: state.table,
+    winnerName: state.winnerName,
+    note: state.note,
+    players: state.players.map(p => ({ id: p.id, name: p.name, count: p.hand.length })),
+    myHand: me ? me.hand : []
+  };
+}
+
+function broadcastState() {
+  if (!isHost) return;
+  myView = buildViewFor(myId);
+  render();
+  for (const p of state.players) {
+    if (p.id === myId) continue;
+    const conn = clientConns[p.id];
+    if (conn && conn.open) conn.send({ type: "state", view: buildViewFor(p.id) });
+  }
+}
+
+// --- RENDEROWANIE ---
+function render() {
+  if (!myView) return;
+  if (!myView.started) {
+    $("lobbyPlayers").innerHTML = myView.players.map(p => `<div class="pbox">${p.name}</div>`).join("");
+    $("startBtn").disabled = myView.players.length < 2;
+    return;
+  }
+
+  $("lobby").classList.add("hidden");
+  $("game").classList.remove("hidden");
+  $("trumpInfo").textContent = myView.trumpSuit;
+  $("deckCount").textContent = myView.deckCount;
+  $("roomMini").textContent = `Pokój: ${myView.roomCode}`;
+
+  const myIdx = myView.players.findIndex(p => p.id === myId);
+  const isAttackerTurn = !myView.winnerName && myIdx === myView.attacker && myView.table.length === 0;
+  const isDefenderTurn = !myView.winnerName && myIdx === myView.defender && myView.table.length > 0;
+
+  if (!isAttackerTurn) selectedHandIndices.clear();
+  if (!isDefenderTurn) selectedTableIndex = null;
+  if (isDefenderTurn && (selectedTableIndex === null || myView.table[selectedTableIndex]?.def)) {
+    const firstOpen = myView.table.findIndex(x => !x.def);
+    selectedTableIndex = firstOpen !== -1 ? firstOpen : null;
+  }
+
+  $("gamePlayers").innerHTML = myView.players.map((p, i) => {
+    const role = i === myView.attacker ? "⚔️ " : (i === myView.defender ? "🛡️ " : "");
+    const active = i === myView.attacker || i === myView.defender ? "active" : "";
+    return `<div class="pbox ${active}">${role}${p.name} (${p.count})</div>`;
+  }).join("");
+
+  if (myView.winnerName) {
+    $("gameStatus").textContent = `🏆 Koniec gry! Wygrywa: ${myView.winnerName}!`;
+  } else if (myView.note) {
+    $("gameStatus").textContent = myView.note;
+  } else if (isAttackerTurn) {
+    $("gameStatus").textContent = `Twój atak (limit: maks. ${myView.maxAttack} kart). Zaznacz karty i kliknij Rzuć.`;
+  } else if (isDefenderTurn) {
+    $("gameStatus").textContent = "Bronisz się! Wybierz niepobitą kartę na stole i kliknij swoją kartę z ręki.";
+  } else {
+    $("gameStatus").textContent = "Czekaj na ruch graczy.";
+  }
+
+  $("tableArea").innerHTML = "";
+  myView.table.forEach((pair, tIdx) => {
+    const div = document.createElement("div");
+    div.className = "pair" + (isDefenderTurn && !pair.def && selectedTableIndex === tIdx ? " target" : "");
+    div.innerHTML = `${cardHTML(pair.atk, "small")}${pair.def ? cardHTML(pair.def, "small") : `<div style="font-size:11px; color:#f4c95d;">niepobita</div>`}`;
+    if (isDefenderTurn && !pair.def) {
+      div.onclick = () => { selectedTableIndex = tIdx; render(); };
+    }
+    $("tableArea").appendChild(div);
+  });
+
+  const hasUnbeaten = myView.table.some(x => !x.def);
+
+  $("throwBtn").classList.toggle("hidden", !isAttackerTurn);
+  $("clearBtn").classList.toggle("hidden", !isAttackerTurn || selectedHandIndices.size === 0);
+  $("takeBtn").classList.toggle("hidden", !isDefenderTurn || !hasUnbeaten);
+  $("takeBtn").textContent = myView.table.some(x => x.def) ? "Zakończ obronę (weź resztę)" : "Biorę wszystkie";
+  $("restartBtn").classList.toggle("hidden", !isHost || !myView.winnerName);
+  if (isAttackerTurn) {
+    const overLimit = selectedHandIndices.size > myView.maxAttack;
+    $("throwBtn").textContent = `Rzuć do zbicia (${selectedHandIndices.size}/${myView.maxAttack})`;
+    $("throwBtn").disabled = selectedHandIndices.size === 0 || overLimit;
+  }
+
+  $("handArea").innerHTML = "";
+  myView.myHand.forEach((c, idx) => {
+    const wrap = document.createElement("div");
+    wrap.innerHTML = cardHTML(c, selectedHandIndices.has(idx) ? "selected" : "");
+    const cardEl = wrap.firstElementChild;
+    cardEl.onclick = () => {
+      if (isAttackerTurn) {
+        if (selectedHandIndices.has(idx)) selectedHandIndices.delete(idx);
+        else selectedHandIndices.add(idx);
+        render();
+      } else if (isDefenderTurn && selectedTableIndex !== null) {
+        sendAction({ type: "defend", tableIndex: selectedTableIndex, handIndex: idx });
+      }
+    };
+    $("handArea").appendChild(cardEl);
+  });
+}
+
+function sendAction(action) {
+  if (isHost) handleAction(myId, action);
+  else if (hostConn && hostConn.open) hostConn.send({ type: "action", action });
+}
+
+// --- POŁĄCZENIA PEERJS ---
+$("createBtn").onclick = () => {
+  myName = $("nameInput").value.trim() || "Host";
+  isHost = true;
+  roomCode = String(Math.floor(1000 + Math.random() * 9000));
+  $("lobbyStatus").textContent = "Tworzenie pokoju…";
+  peer = new Peer("duren-rodzina-" + roomCode);
+
+  peer.on("open", id => {
+    myId = id;
+    state.players = [{ id, name: myName, hand: [] }];
+    $("roomCode").textContent = roomCode;
+    $("hostBox").classList.remove("hidden");
+    $("lobbyStatus").textContent = "Pokój gotowy! Podaj kod rodzinie.";
+    broadcastState();
+  });
+
+  peer.on("connection", conn => {
+    const register = () => {
+      if (conn.peer === myId) return;
+      clientConns[conn.peer] = conn;
+      conn.on("data", msg => {
+        if (msg.type === "join" && !state.started && state.players.length < 4) {
+          if (!state.players.some(p => p.id === conn.peer)) {
+            state.players.push({ id: conn.peer, name: msg.name || "Gracz", hand: [] });
+          }
+          broadcastState();
+        } else if (msg.type === "action") {
+          handleAction(conn.peer, msg.action);
+        }
+      });
+      conn.on("close", () => {
+        delete clientConns[conn.peer];
+        if (!state.started) {
+          state.players = state.players.filter(p => p.id !== conn.peer);
+          broadcastState();
+        }
+      });
+    };
+    if (conn.open) register();
+    else conn.on("open", register);
+  });
+
+  peer.on("error", err => {
+    $("lobbyStatus").textContent = "Błąd połączenia: " + err.type;
+  });
+};
+
+$("joinBtn").onclick = () => {
+  myName = $("nameInput").value.trim() || "Gracz";
+  roomCode = $("codeInput").value.trim();
+  if (!roomCode) { $("lobbyStatus").textContent = "Wpisz kod pokoju."; return; }
+  isHost = false;
+  $("lobbyStatus").textContent = "Łączenie z pokojem…";
+  peer = new Peer();
+
+  peer.on("open", id => {
+    myId = id;
+    hostConn = peer.connect("duren-rodzina-" + roomCode);
+    hostConn.on("open", () => {
+      $("lobbyStatus").textContent = "Połączono! Czekaj aż Host zacznie grę.";
+      hostConn.send({ type: "join", name: myName });
+    });
+    hostConn.on("data", msg => {
+      if (msg.type === "state") {
+        myView = msg.view;
+        render();
+      }
+    });
+    hostConn.on("error", err => {
+      $("lobbyStatus").textContent = "Błąd kanału: " + err;
+    });
+  });
+
+  peer.on("error", err => {
+    $("lobbyStatus").textContent = "Nie udało się połączyć: " + err.type;
+  });
+};
+
+$("startBtn").onclick = () => startMatch();
+$("throwBtn").onclick = () => {
+  if (selectedHandIndices.size === 0) return;
+  sendAction({ type: "throw", indices: [...selectedHandIndices] });
+  selectedHandIndices.clear();
+};
+$("clearBtn").onclick = () => { selectedHandIndices.clear(); render(); };
+$("takeBtn").onclick = () => sendAction({ type: "take" });
+$("restartBtn").onclick = () => sendAction({ type: "restart" });
+</script>
+</body>
+</html>
