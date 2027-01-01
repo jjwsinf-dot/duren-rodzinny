@@ -17,6 +17,7 @@
     input { background: #0d1f16; color: #fff; width: 165px; }
     button { background: var(--accent); color: #16241a; font-weight: 700; cursor: pointer; border: none; }
     button.secondary { background: #2d5a42; color: #fff; }
+    button.mini { padding: 5px 8px; font-size: 12px; }
     button:disabled { opacity: 0.45; cursor: not-allowed; }
     .status { text-align: center; font-size: 14px; color: #d6eadc; margin: 6px 0; min-height: 20px; }
     .code { font-size: 24px; font-weight: 800; letter-spacing: 2px; color: var(--accent); }
@@ -62,7 +63,10 @@
   <div class="panel hidden" id="game">
     <div class="row" style="justify-content: space-between; align-items: center;">
       <div>Trumf: <strong id="trumpInfo">-</strong> | Talia: <strong id="deckCount">0</strong></div>
-      <div id="roomMini" style="font-size:13px; color:#b9d7c6;"></div>
+      <div style="display:flex; align-items:center; gap:6px;">
+        <span id="roomMini" style="font-size:13px; color:#b9d7c6;"></span>
+        <button id="syncBtn" class="secondary mini">Odśwież</button>
+      </div>
     </div>
     <div class="players" id="gamePlayers" style="margin: 8px 0;"></div>
     <div class="status" id="gameStatus">Oczekiwanie…</div>
@@ -442,46 +446,7 @@ function sendAction(action) {
 }
 
 // --- POŁĄCZENIA MQTT ---
-function connectMqtt(code, hostMode) {
-  roomCode = code;
-  isHost = hostMode;
-  roomTopic = `boskich-swiat-duren-rodzina-${roomCode}`;
-
-  if (mqttClient) {
-    try { mqttClient.end(true); } catch {}
-  }
-  if (lobbyTimer) { clearInterval(lobbyTimer); lobbyTimer = null; }
-
-  $("lobbyStatus").textContent = hostMode ? "Tworzenie pokoju…" : "Łączenie z pokojem…";
-  mqttClient = mqtt.connect(BROKER_URL, {
-    clientId: myId,
-    clean: true,
-    reconnectPeriod: 2000,
-    connectTimeout: 8000
-  });
-
-  mqttClient.on("connect", () => {
-    mqttClient.subscribe(roomTopic, { qos: 0 }, (err) => {
-      if (err) {
-        $("lobbyStatus").textContent = "Błąd kanału pokoju.";
-        return;
-      }
-      if (isHost) {
-        state.players = [{ id: myId, name: myName, hand: [] }];
-        $("roomCode").textContent = roomCode;
-        $("hostBox").classList.remove("hidden");
-        $("lobbyStatus").textContent = "Pokój gotowy! Podaj kod rodzinie.";
-        broadcastLobby();
-        lobbyTimer = setInterval(() => {
-          if (!state.started) broadcastLobby();
-        }, 2000);
-      } else {
-        $("lobbyStatus").textContent = "Połączono! Czekaj aż Host zacznie grę.";
-        publishMsg({ type: "join", name: myName });
-      }
-    });
-  });
-
+function attachMqttHandlers() {
   mqttClient.on("message", (_t, payload) => {
     let msg;
     try { msg = JSON.parse(payload.toString()); } catch { return; }
@@ -514,6 +479,76 @@ function connectMqtt(code, hostMode) {
   });
 }
 
+function connectMqtt(code, hostMode) {
+  roomCode = code;
+  isHost = hostMode;
+  roomTopic = `boskich-swiat-duren-rodzina-${roomCode}`;
+
+  if (mqttClient) {
+    try { mqttClient.end(true); } catch {}
+  }
+  if (lobbyTimer) { clearInterval(lobbyTimer); lobbyTimer = null; }
+
+  $("lobbyStatus").textContent = hostMode ? "Tworzenie pokoju…" : "Łączenie z pokojem…";
+  mqttClient = mqtt.connect(BROKER_URL, {
+    clientId: `${myId}_${Date.now().toString(36)}`,
+    clean: true,
+    keepalive: 20,
+    reconnectPeriod: 2000,
+    connectTimeout: 8000
+  });
+
+  attachMqttHandlers();
+
+  mqttClient.on("connect", () => {
+    mqttClient.subscribe(roomTopic, { qos: 0 }, (err) => {
+      if (err) {
+        $("lobbyStatus").textContent = "Błąd kanału pokoju.";
+        return;
+      }
+      if (isHost) {
+        state.players = [{ id: myId, name: myName, hand: [] }];
+        $("roomCode").textContent = roomCode;
+        $("hostBox").classList.remove("hidden");
+        $("lobbyStatus").textContent = "Pokój gotowy! Podaj kod rodzinie.";
+        broadcastLobby();
+        lobbyTimer = setInterval(() => {
+          if (!state.started) broadcastLobby();
+        }, 2000);
+      } else {
+        $("lobbyStatus").textContent = "Połączono! Czekaj aż Host zacznie grę.";
+        publishMsg({ type: "join", name: myName });
+      }
+    });
+  });
+}
+
+function forceResync() {
+  if (!roomTopic) return;
+  if (mqttClient && mqttClient.connected) {
+    mqttClient.subscribe(roomTopic, { qos: 0 }, () => {
+      if (isHost && state.started) broadcastState();
+      else if (!isHost) publishMsg({ type: "request_sync" });
+    });
+  } else if (roomCode) {
+    try { if (mqttClient) mqttClient.end(true); } catch {}
+    mqttClient = mqtt.connect(BROKER_URL, {
+      clientId: `${myId}_${Date.now().toString(36)}`,
+      clean: true,
+      keepalive: 20,
+      reconnectPeriod: 2000,
+      connectTimeout: 8000
+    });
+    attachMqttHandlers();
+    mqttClient.on("connect", () => {
+      mqttClient.subscribe(roomTopic, { qos: 0 }, () => {
+        if (isHost && state.started) broadcastState();
+        else if (!isHost) publishMsg({ type: "request_sync" });
+      });
+    });
+  }
+}
+
 $("createBtn").onclick = () => {
   myName = $("nameInput").value.trim() || "Host";
   const code = String(Math.floor(1000 + Math.random() * 9000));
@@ -538,33 +573,7 @@ $("throwBtn").onclick = () => {
 $("clearBtn").onclick = () => { selectedHandIndices.clear(); render(); };
 $("takeBtn").onclick = () => sendAction({ type: "take" });
 $("restartBtn").onclick = () => sendAction({ type: "restart" });
-function forceResync() {
-  if (!roomTopic) return;
-  if (mqttClient && mqttClient.connected) {
-    mqttClient.subscribe(roomTopic, { qos: 0 }, () => {
-      if (isHost && state.started) {
-        broadcastState();
-      } else if (!isHost) {
-        publishMsg({ type: "request_sync" });
-      }
-    });
-  } else if (roomCode) {
-    // jeśli połączenie umarło w tle, stawiamy je od zera
-    try { if (mqttClient) mqttClient.end(true); } catch {}
-    mqttClient = mqtt.connect(BROKER_URL, {
-      clientId: myId,
-      clean: true,
-      reconnectPeriod: 2000,
-      connectTimeout: 8000
-    });
-    mqttClient.on("connect", () => {
-      mqttClient.subscribe(roomTopic, { qos: 0 }, () => {
-        if (isHost && state.started) broadcastState();
-        else if (!isHost) publishMsg({ type: "request_sync" });
-      });
-    });
-  }
-}
+$("syncBtn").onclick = () => forceResync();
 
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
@@ -575,7 +584,6 @@ document.addEventListener("visibilitychange", () => {
   forceResync();
   render();
 });
-
 </script>
 </body>
 </html>
