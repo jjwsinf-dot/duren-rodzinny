@@ -347,12 +347,20 @@
       }
     }
 
-    function renderLobby() {
-      $('playersList').innerHTML = players
-        .map(p => `<div class="chip">${escapeHtml(p.name)}${p.id === clientId ? ' (Ty)' : ''}</div>`)
-        .join('');
-      $('startBtn').disabled = players.length < 2;
-    }
+   function renderLobby() {
+  const list = $('playersList');
+  list.innerHTML = players
+    .map(p => `<div class="chip">${escapeHtml(p.name)}${p.id === clientId ? ' (Ty)' : ''}</div>`)
+    .join('');
+  const btn = $('startBtn');
+  if (isHost) {
+    btn.classList.remove('hidden');
+    btn.disabled = false;
+    btn.textContent = players.length >= 2
+      ? `Rozpocznij grę (${players.length} graczy)`
+      : 'Rozpocznij grę (czekam na 2. gracza / kliknij awaryjnie)';
+  }
+}
 
     function escapeHtml(s) {
       return s.replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
