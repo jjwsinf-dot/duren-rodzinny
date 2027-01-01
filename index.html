@@ -523,31 +523,97 @@ function connectMqtt(code, hostMode) {
   });
 }
 
-function forceResync() {
-  if (!roomTopic) return;
-  if (mqttClient && mqttClient.connected) {
-    mqttClient.subscribe(roomTopic, { qos: 0 }, () => {
+let resyncTimers = [];
+
+function clearResyncTimers() {
+  for (const t of resyncTimers) clearTimeout(t);
+  resyncTimers = [];
+}
+
+function saveLastView() {
+  try {
+    if (myView && roomCode) {
+      sessionStorage.setItem(`duren_view_${roomCode}`, JSON.stringify(myView));
+    }
+  } catch {}
+}
+
+function loadLastView() {
+  try {
+    if (!myView && roomCode) {
+      const raw = sessionStorage.getItem(`duren_view_${roomCode}`);
+      if (raw) myView = JSON.parse(raw);
+    }
+  } catch {}
+}
+
+function rebuildMqttClient() {
+  try { if (mqttClient) mqttClient.end(true); } catch {}
+  mqttClient = mqtt.connect(BROKER_URL, {
+    clientId: `${myId}_${Date.now().toString(36)}`,
+    clean: true,
+    keepalive: 15,
+    reconnectPeriod: 1500,
+    connectTimeout: 8000
+  });
+  attachMqttHandlers();
+  mqttClient.on("connect", () => {
+    mqttClient.subscribe(roomTopic, { qos: 1 }, () => {
       if (isHost && state.started) broadcastState();
       else if (!isHost) publishMsg({ type: "request_sync" });
     });
-  } else if (roomCode) {
-    try { if (mqttClient) mqttClient.end(true); } catch {}
-    mqttClient = mqtt.connect(BROKER_URL, {
-      clientId: `${myId}_${Date.now().toString(36)}`,
-      clean: true,
-      keepalive: 20,
-      reconnectPeriod: 2000,
-      connectTimeout: 8000
-    });
-    attachMqttHandlers();
-    mqttClient.on("connect", () => {
-      mqttClient.subscribe(roomTopic, { qos: 0 }, () => {
-        if (isHost && state.started) broadcastState();
-        else if (!isHost) publishMsg({ type: "request_sync" });
-      });
-    });
-  }
+  });
 }
+
+function forceResync(hardReconnect = false) {
+  if (!roomTopic) return;
+  loadLastView();
+  render();
+
+  if (hardReconnect || !mqttClient || !mqttClient.connected) {
+    if (roomCode) rebuildMqttClient();
+    return;
+  }
+
+  mqttClient.subscribe(roomTopic, { qos: 1 }, () => {
+    if (isHost && state.started) broadcastState();
+    else if (!isHost) publishMsg({ type: "request_sync" });
+  });
+}
+
+function onDeviceWake() {
+  requestWakeLock();
+  clearResyncTimers();
+  forceResync(true);
+  resyncTimers = [
+    setTimeout(() => forceResync(false), 1200),
+    setTimeout(() => forceResync(true), 3200)
+  ];
+}
+
+const _origBroadcastState = broadcastState;
+broadcastState = function() {
+  _origBroadcastState();
+  saveLastView();
+};
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    clearResyncTimers();
+    if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+    saveLastView();
+    return;
+  }
+  onDeviceWake();
+});
+
+window.addEventListener("pageshow", () => {
+  if (!document.hidden) onDeviceWake();
+});
+
+window.addEventListener("online", () => {
+  if (!document.hidden) onDeviceWake();
+});
 
 $("createBtn").onclick = () => {
   myName = $("nameInput").value.trim() || "Host";
