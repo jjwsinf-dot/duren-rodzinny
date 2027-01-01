@@ -96,6 +96,7 @@ let myId = "p_" + Math.random().toString(36).slice(2, 10);
 let myName = "";
 let roomCode = "";
 let lobbyTimer = null;
+let wakeLock = null;
 
 // Stan lokalny UI
 let selectedHandIndices = new Set();
@@ -115,6 +116,14 @@ let state = {
 };
 
 let myView = null;
+
+async function requestWakeLock() {
+  try {
+    if ("wakeLock" in navigator && !document.hidden) {
+      wakeLock = await navigator.wakeLock.request("screen");
+    }
+  } catch {}
+}
 
 function makeDeck() {
   const d = [];
@@ -368,7 +377,9 @@ function render() {
   $("gamePlayers").innerHTML = myView.players.map((p, i) => {
     const role = i === myView.attacker ? "⚔️ " : (i === myView.defender ? "🛡️ " : "");
     const active = i === myView.attacker || i === myView.defender ? "active" : "";
-    return `<div class="pbox ${active}">${role}${p.name} (${p.count})</div>`;
+    const meTag = p.id === myId ? " (Ty)" : "";
+    const word = p.count === 1 ? "karta" : (p.count >= 2 && p.count <= 4 ? "karty" : "kart");
+    return `<div class="pbox ${active}">${role}<strong>${p.name}${meTag}</strong> — ${p.count} ${word}</div>`;
   }).join("");
 
   if (myView.winnerName) {
@@ -480,12 +491,10 @@ function connectMqtt(code, hostMode) {
       if (msg.type === "join" && !state.started && state.players.length < 4) {
         if (!state.players.some(p => p.id === msg.from)) {
           state.players.push({ id: msg.from, name: msg.name || "Gracz", hand: [] });
-          } 
-          broadcastLobby();
-        } else if (msg.type === "request_sync" && state.started) {
-        broadcastState();
         }
-        
+        broadcastLobby();
+      } else if (msg.type === "request_sync" && state.started) {
+        broadcastState();
       } else if (msg.type === "action") {
         handleAction(msg.from, msg.action);
       }
@@ -529,8 +538,13 @@ $("throwBtn").onclick = () => {
 $("clearBtn").onclick = () => { selectedHandIndices.clear(); render(); };
 $("takeBtn").onclick = () => sendAction({ type: "take" });
 $("restartBtn").onclick = () => sendAction({ type: "restart" });
-  document.addEventListener("visibilitychange", () => {
-  if (document.hidden) return;
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+    return;
+  }
+  requestWakeLock();
   if (mqttClient && !mqttClient.connected) {
     try { mqttClient.reconnect(); } catch {}
   }
