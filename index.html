@@ -192,6 +192,7 @@ function startMatch() {
     p.hand = [];
     drawToFive(p);
   }
+  requestWakeLock();
   state.attacker = 0;
   state.defender = nextIndex(0);
   selectedHandIndices.clear();
@@ -479,8 +480,12 @@ function connectMqtt(code, hostMode) {
       if (msg.type === "join" && !state.started && state.players.length < 4) {
         if (!state.players.some(p => p.id === msg.from)) {
           state.players.push({ id: msg.from, name: msg.name || "Gracz", hand: [] });
+          } 
+          broadcastLobby();
+        } else if (msg.type === "request_sync" && state.started) {
+        broadcastState();
         }
-        broadcastLobby();
+        
       } else if (msg.type === "action") {
         handleAction(msg.from, msg.action);
       }
@@ -504,6 +509,7 @@ $("createBtn").onclick = () => {
   myName = $("nameInput").value.trim() || "Host";
   const code = String(Math.floor(1000 + Math.random() * 9000));
   connectMqtt(code, true);
+  requestWakeLock();
 };
 
 $("joinBtn").onclick = () => {
@@ -511,6 +517,7 @@ $("joinBtn").onclick = () => {
   const code = $("codeInput").value.trim();
   if (!code) { $("lobbyStatus").textContent = "Wpisz kod pokoju."; return; }
   connectMqtt(code, false);
+  requestWakeLock();
 };
 
 $("startBtn").onclick = () => startMatch();
@@ -522,6 +529,18 @@ $("throwBtn").onclick = () => {
 $("clearBtn").onclick = () => { selectedHandIndices.clear(); render(); };
 $("takeBtn").onclick = () => sendAction({ type: "take" });
 $("restartBtn").onclick = () => sendAction({ type: "restart" });
+  document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  if (mqttClient && !mqttClient.connected) {
+    try { mqttClient.reconnect(); } catch {}
+  }
+  if (isHost && state.started) {
+    broadcastState();
+  } else if (!isHost && roomTopic) {
+    publishMsg({ type: "request_sync" });
+  }
+  render();
+});
 </script>
 </body>
 </html>
