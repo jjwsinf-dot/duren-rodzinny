@@ -538,6 +538,33 @@ $("throwBtn").onclick = () => {
 $("clearBtn").onclick = () => { selectedHandIndices.clear(); render(); };
 $("takeBtn").onclick = () => sendAction({ type: "take" });
 $("restartBtn").onclick = () => sendAction({ type: "restart" });
+function forceResync() {
+  if (!roomTopic) return;
+  if (mqttClient && mqttClient.connected) {
+    mqttClient.subscribe(roomTopic, { qos: 0 }, () => {
+      if (isHost && state.started) {
+        broadcastState();
+      } else if (!isHost) {
+        publishMsg({ type: "request_sync" });
+      }
+    });
+  } else if (roomCode) {
+    // jeśli połączenie umarło w tle, stawiamy je od zera
+    try { if (mqttClient) mqttClient.end(true); } catch {}
+    mqttClient = mqtt.connect(BROKER_URL, {
+      clientId: myId,
+      clean: true,
+      reconnectPeriod: 2000,
+      connectTimeout: 8000
+    });
+    mqttClient.on("connect", () => {
+      mqttClient.subscribe(roomTopic, { qos: 0 }, () => {
+        if (isHost && state.started) broadcastState();
+        else if (!isHost) publishMsg({ type: "request_sync" });
+      });
+    });
+  }
+}
 
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
@@ -545,16 +572,10 @@ document.addEventListener("visibilitychange", () => {
     return;
   }
   requestWakeLock();
-  if (mqttClient && !mqttClient.connected) {
-    try { mqttClient.reconnect(); } catch {}
-  }
-  if (isHost && state.started) {
-    broadcastState();
-  } else if (!isHost && roomTopic) {
-    publishMsg({ type: "request_sync" });
-  }
+  forceResync();
   render();
 });
+
 </script>
 </body>
 </html>
